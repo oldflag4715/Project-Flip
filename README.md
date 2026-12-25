@@ -11,7 +11,7 @@ Project Flip uses this repository as its update source:
 - `latest.json` — current versions and update metadata for the ALPHA and BETA channels.
 - GitHub Releases — Windows x64 update packages.
 - `.github/workflows/release.yml` — builds tagged releases and updates `latest.json`.
-- `Source/` — source archive used by the release workflow.
+- `Source/` — channel-specific source archives used by the release workflow.
 
 The application checks the selected channel at startup. Before replacing installed files, the updater creates a backup under `%LOCALAPPDATA%\ProjectFlip\Backups`, preserves the optional `ProjectFork` folder, and restarts Project Flip after installation.
 
@@ -20,10 +20,8 @@ The application checks the selected channel at startup. Before replacing install
 - ALPHA: `alpha-v0.15.5`
 - BETA: `beta-v0.5.1`
 
-Push a tag to start the Windows x64 build and publish a GitHub Release. The workflow expects this archive:
-
-`Source/ProjectFlip_0,5.0_BETA_Source_NET10_OPFL15_AUTOUPDATE.zip`
+The workflow selects the matching source archive from `Source/`. Both archives must be present before publishing the corresponding channel.
 
 ## Build locally
 
-On Windows with the .NET 10 SDK, extract the source archive and run `BUILD.bat`.
+On Windows with the .NET 10 SDK, extract the appropriate source archive and run `BUILD.bat`.
