@@ -20,9 +20,6 @@ on:
 permissions:
   contents: write
 
-env:
-  SOURCE_ARCHIVE: Source/ProjectFlip_0,5.0_BETA_Source_NET10_OPFL15_AUTOUPDATE.zip
-
 jobs:
   build-release:
     runs-on: windows-latest
@@ -47,15 +44,19 @@ jobs:
             else { throw "Unsupported tag: $tag" }
           }
           if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "Version must use x.y.z format: $version" }
+          if ($channel -eq 'alpha') { $sourceArchive = 'Source/ProjectFlip_0.15.4_ALPHA_Source_NET10_OPFL14_AUTOUPDATE.zip' }
+          else { $sourceArchive = 'Source/ProjectFlip_0,5.0_BETA_Source_NET10_OPFL15_AUTOUPDATE.zip' }
           "channel=$channel" >> $env:GITHUB_OUTPUT
           "version=$version" >> $env:GITHUB_OUTPUT
           "tag=$tag" >> $env:GITHUB_OUTPUT
+          "source_archive=$sourceArchive" >> $env:GITHUB_OUTPUT
 
       - name: Check source archive
         shell: pwsh
         run: |
-          if (!(Test-Path '${{ env.SOURCE_ARCHIVE }}')) { throw "Missing source archive: ${{ env.SOURCE_ARCHIVE }}" }
-          Expand-Archive -LiteralPath '${{ env.SOURCE_ARCHIVE }}' -DestinationPath app-source -Force
+          $sourceArchive = '${{ steps.release.outputs.source_archive }}'
+          if (!(Test-Path $sourceArchive)) { throw "Missing source archive: $sourceArchive" }
+          Expand-Archive -LiteralPath $sourceArchive -DestinationPath app-source -Force
           if (!(Get-ChildItem app-source -Filter ProjectFlip.csproj -Recurse)) { throw 'ProjectFlip.csproj was not found in the source archive.' }
 
       - name: Setup .NET 10
