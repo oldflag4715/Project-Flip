@@ -1,0 +1,105 @@
+name: Build and publish Project Flip update
+
+on:
+  push:
+    tags:
+      - 'alpha-v*'
+      - 'beta-v*'
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: 'Update channel'
+        required: true
+        type: choice
+        options: [alpha, beta]
+      version:
+        description: 'Semantic version, for example 0.5.1'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+env:
+  SOURCE_ARCHIVE: Source/ProjectFlip_0,5.0_BETA_Source_NET10_OPFL15_AUTOUPDATE.zip
+
+jobs:
+  build-release:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve release version and channel
+        id: release
+        shell: pwsh
+        run: |
+          if ('${{ github.event_name }}' -eq 'workflow_dispatch') {
+            $channel = '${{ inputs.channel }}'
+            $version = '${{ inputs.version }}'
+            $tag = "$channel-v$version"
+          } else {
+            $tag = '${{ github.ref_name }}'
+            if ($tag -match '^alpha-v(.+)$') { $channel = 'alpha'; $version = $Matches[1] }
+            elseif ($tag -match '^beta-v(.+)$') { $channel = 'beta'; $version = $Matches[1] }
+            else { throw "Unsupported tag: $tag" }
+          }
+          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "Version must use x.y.z format: $version" }
+          "channel=$channel" >> $env:GITHUB_OUTPUT
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+
+      - name: Check source archive
+        shell: pwsh
+        run: |
+          if (!(Test-Path '${{ env.SOURCE_ARCHIVE }}')) { throw "Missing source archive: ${{ env.SOURCE_ARCHIVE }}" }
+          Expand-Archive -LiteralPath '${{ env.SOURCE_ARCHIVE }}' -DestinationPath app-source -Force
+          if (!(Get-ChildItem app-source -Filter ProjectFlip.csproj -Recurse)) { throw 'ProjectFlip.csproj was not found in the source archive.' }
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Publish Windows x64
+        id: package
+        shell: pwsh
+        run: |
+          $project = Get-ChildItem app-source -Filter ProjectFlip.csproj -Recurse | Select-Object -First 1
+          dotnet publish $project.FullName -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:Version='${{ steps.release.outputs.version }}' -p:AssemblyVersion='${{ steps.release.outputs.version }}.0' -p:FileVersion='${{ steps.release.outputs.version }}.0' -p:InformationalVersion='${{ steps.release.outputs.version }} ${{ steps.release.outputs.channel }}' -o publish
+          if (!(Test-Path 'publish/ProjectFlip.exe')) { throw 'ProjectFlip.exe was not produced.' }
+          if (!(Test-Path 'publish/UpdateInstaller.ps1')) { throw 'UpdateInstaller.ps1 was not published.' }
+          Compress-Archive -Path 'publish/*' -DestinationPath "ProjectFlip-${{ steps.release.outputs.version }}-win-x64.zip" -CompressionLevel Optimal
+          $hash = (Get-FileHash "ProjectFlip-${{ steps.release.outputs.version }}-win-x64.zip" -Algorithm SHA256).Hash.ToLowerInvariant()
+          "sha256=$hash" >> $env:GITHUB_OUTPUT
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: pwsh
+        run: |
+          $tag = '${{ steps.release.outputs.tag }}'
+          $title = "Project Flip ${{ steps.release.outputs.version }} ${{ steps.release.outputs.channel }}"
+          gh release create $tag "ProjectFlip-${{ steps.release.outputs.version }}-win-x64.zip" --title $title --generate-notes
+
+      - name: Update latest.json on main
+        shell: pwsh
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git fetch origin main
+          git switch -C main origin/main
+          $manifest = Get-Content latest.json -Raw | ConvertFrom-Json
+          $channel = '${{ steps.release.outputs.channel }}'
+          $version = '${{ steps.release.outputs.version }}'
+          $tag = '${{ steps.release.outputs.tag }}'
+          $asset = "https://github.com/${{ github.repository }}/releases/download/$tag/ProjectFlip-$version-win-x64.zip"
+          $notes = "See the GitHub Release notes for Project Flip $version $channel."
+          $entry = [ordered]@{ version = $version; displayVersion = "$version $($channel.ToUpperInvariant())"; downloadUrl = $asset; sha256 = '${{ steps.package.outputs.sha256 }}'; changelog = $notes }
+          if ($channel -eq 'alpha') { $manifest.channels.alpha = [pscustomobject]$entry } else { $manifest.channels.beta = [pscustomobject]$entry }
+          $manifest | ConvertTo-Json -Depth 8 | Set-Content latest.json -Encoding utf8
+          git add latest.json
+          git commit -m "Update $channel release metadata to $version"
+          git push origin main
