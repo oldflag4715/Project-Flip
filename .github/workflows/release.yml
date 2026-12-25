@@ -74,6 +74,13 @@ jobs:
           if (!(Test-Path 'publish/UpdateInstaller.ps1')) { throw 'UpdateInstaller.ps1 was not published.' }
           Compress-Archive -Path 'publish/*' -DestinationPath "ProjectFlip-${{ steps.release.outputs.version }}-win-x64.zip" -CompressionLevel Optimal
           $hash = (Get-FileHash "ProjectFlip-${{ steps.release.outputs.version }}-win-x64.zip" -Algorithm SHA256).Hash.ToLowerInvariant()
+          $version = '${{ steps.release.outputs.version }}'
+          $channel = '${{ steps.release.outputs.channel }}'
+          if ($channel -eq 'beta') { $changelogVersion = $version.Replace('.', ','); $pattern = "CHANGELOG_BETA_$($changelogVersion)*RU.txt" }
+          else { $pattern = "CHANGELOG_$($version)*RU.txt" }
+          $changelog = Get-ChildItem app-source -Filter $pattern -Recurse | Select-Object -First 1
+          if ($changelog) { Get-Content $changelog.FullName -Raw | Set-Content release-notes.md -Encoding utf8 }
+          else { "Project Flip $version $channel`n`nSee the source archive for the complete changelog." | Set-Content release-notes.md -Encoding utf8 }
           "sha256=$hash" >> $env:GITHUB_OUTPUT
 
       - name: Publish GitHub Release
@@ -83,7 +90,7 @@ jobs:
         run: |
           $tag = '${{ steps.release.outputs.tag }}'
           $title = "Project Flip ${{ steps.release.outputs.version }} ${{ steps.release.outputs.channel }}"
-          gh release create $tag "ProjectFlip-${{ steps.release.outputs.version }}-win-x64.zip" --title $title --generate-notes
+          gh release create $tag "ProjectFlip-${{ steps.release.outputs.version }}-win-x64.zip" --title $title --notes-file release-notes.md
 
       - name: Update latest.json on main
         shell: pwsh
@@ -97,7 +104,7 @@ jobs:
           $version = '${{ steps.release.outputs.version }}'
           $tag = '${{ steps.release.outputs.tag }}'
           $asset = "https://github.com/${{ github.repository }}/releases/download/$tag/ProjectFlip-$version-win-x64.zip"
-          $notes = "See the GitHub Release notes for Project Flip $version $channel."
+          $notes = Get-Content release-notes.md -Raw
           $entry = [ordered]@{ version = $version; displayVersion = "$version $($channel.ToUpperInvariant())"; downloadUrl = $asset; sha256 = '${{ steps.package.outputs.sha256 }}'; changelog = $notes }
           if ($channel -eq 'alpha') { $manifest.channels.alpha = [pscustomobject]$entry } else { $manifest.channels.beta = [pscustomobject]$entry }
           $manifest | ConvertTo-Json -Depth 8 | Set-Content latest.json -Encoding utf8
