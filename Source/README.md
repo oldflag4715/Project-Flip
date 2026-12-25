@@ -1,5 +1,6 @@
-Place the updated source archive here:
+Upload both prepared archives to this folder before publishing releases:
 
-`ProjectFlip_0,5.0_BETA_Source_NET10_OPFL15_AUTOUPDATE.zip`
+- `ProjectFlip_0.15.4_ALPHA_Source_NET10_OPFL14_AUTOUPDATE.zip` — ALPHA channel.
+- `ProjectFlip_0,5.0_BETA_Source_NET10_OPFL15_AUTOUPDATE.zip` — BETA channel.
 
-The release workflow extracts this archive and publishes the Windows x64 application. The archive is prepared separately; add it to this folder before publishing the first tag.
+The GitHub Actions workflow selects the correct source archive based on the release tag.
